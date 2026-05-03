@@ -13,9 +13,12 @@ HOST = '0.0.0.0'
 PORT = 9999
 ENABLE_ANIMATION = True 
 
+# 视频与音频文件配置
 MEDIA_CONFIG = {
+    "VIDEO_DIR": "video",  # 视频文件夹名称
+    "AUDIO_DIR": "audio",  # 音频文件夹名称
     "VIDEOS": {
-        "IDLE_LIST":["idle1.mp4", "idle2.mp4", "bear_pair.mp4"],
+        "IDLE_LIST": ["idle1.mp4", "idle2.mp4", "bear_pair.mp4"],
         "HAPPY": "bear_pair.mp4",
         "WAVE": "bear_wave.mp4",
         "HEART": "bear_heart.mp4",
@@ -32,19 +35,32 @@ class MultiVideoAnimator:
         self.idle_clips =[]    
         self.action_clips = {}  
         
-        for path in config["VIDEOS"]["IDLE_LIST"]:
+        # 获取视频所在的文件夹路径
+        video_dir = config.get("VIDEO_DIR", "")
+        
+        # 1. 加载待机视频
+        for filename in config["VIDEOS"]["IDLE_LIST"]:
+            # 动态拼接路径，比如: video/idle1.mp4
+            path = os.path.join(video_dir, filename)
             if os.path.exists(path):
                 self.idle_clips.append(self._load_single_video(path))
+            else:
+                print(f"⚠️ 警告: 找不到待机视频素材 -> {path}")
         
+        # 2. 加载互动视频
         for state in["HAPPY", "WAVE", "HEART", "CROWD"]:
-            path = config["VIDEOS"].get(state)
-            if path and os.path.exists(path):
-                self.action_clips[state] = self._load_single_video(path)
+            filename = config["VIDEOS"].get(state)
+            if filename:
+                path = os.path.join(video_dir, filename)
+                if os.path.exists(path):
+                    self.action_clips[state] = self._load_single_video(path)
+                else:
+                    print(f"⚠️ 警告: 找不到互动视频素材 -> {path}")
 
         self.current_state = "IDLE"
         self.idle_idx = 0        
-        self.frame_idx = 0       
-        
+        self.frame_idx = 0
+           
     def _load_single_video(self, path):
         cap = cv2.VideoCapture(path)
         frames =[]
@@ -98,6 +114,12 @@ class MultiVideoAnimator:
             frames = self.action_clips.get(self.current_state)
             if not frames: return None, False
             
+            # ================= 新增：循环播放声音逻辑 =================
+            # 如果状态没变，但视频刚好播完了一整遍（准备从头循环），再次触发声音！
+            if self.frame_idx > 0 and self.frame_idx % len(frames) == 0:
+                state_just_changed = True
+            # ==========================================================
+
             res_frame = frames[self.frame_idx % len(frames)]
             self.frame_idx += 1
             return res_frame, state_just_changed
@@ -185,13 +207,20 @@ def receive_thread(conn):
 # =================================================================
 
 def play_audio(state):
-    audio_file = MEDIA_CONFIG["AUDIOS"].get(state)
-    if audio_file and os.path.exists(audio_file):
-        try:
-            pygame.mixer.music.load(audio_file)
-            pygame.mixer.music.play()
-        except Exception as e:
-            print(f"⚠️ 播放音频失败: {e}")
+    audio_dir = MEDIA_CONFIG.get("AUDIO_DIR", "")
+    filename = MEDIA_CONFIG["AUDIOS"].get(state)
+    
+    if filename:
+        # 动态拼接路径，比如: audio/bear_wave_audio.mp3
+        audio_file = os.path.join(audio_dir, filename)
+        if os.path.exists(audio_file):
+            try:
+                pygame.mixer.music.load(audio_file)
+                pygame.mixer.music.play()
+            except Exception as e:
+                print(f"⚠️ 播放音频失败: {e}")
+        else:
+            print(f"⚠️ 警告: 找不到音频素材 -> {audio_file}")
 
 def start_server():
     pygame.mixer.init()
